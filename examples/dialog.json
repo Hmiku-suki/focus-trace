@@ -1,0 +1,14 @@
+{
+  "name": "Menu → dialog → restored focus",
+  "url": "http://127.0.0.1:4173/?variant=correct",
+  "timeoutMs": 1000,
+  "steps": [
+    { "key": "Tab", "expect": "#menu-trigger" },
+    { "key": "Enter", "expect": "#open-dialog" },
+    { "key": "Enter", "expect": "#note" },
+    { "key": "Tab", "expect": "#close-dialog" },
+    { "key": "Shift+Tab", "expect": "#note" },
+    { "key": "Escape", "expect": "#menu-trigger" },
+    { "key": "Tab", "expect": "#after" }
+  ]
+}

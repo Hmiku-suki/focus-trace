@@ -1,0 +1,17 @@
+{
+  "name": "focus-trace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Check explicit keyboard focus journeys in Chromium.",
+  "type": "module",
+  "bin": { "focus-trace": "bin/focus-trace.js" },
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "demo": "node fixtures/server.js",
+    "trace": "node bin/focus-trace.js"
+  },
+  "files": ["bin/", "src/", "examples/", "fixtures/", "README.md", "LICENSE"],
+  "license": "MIT",
+  "dependencies": { "playwright": "1.66.0" }
+}

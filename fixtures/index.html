@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>focus-trace keyboard fixture</title>
+  <style>
+    body { font: 18px/1.6 system-ui, sans-serif; max-width: 42rem; margin: 3rem auto; padding: 1rem; }
+    button, input { font: inherit; padding: .4rem .7rem; }
+    :focus-visible { outline: 3px solid #1649d8; outline-offset: 3px; }
+    [role="menu"] { padding: .75rem; border: 1px solid; }
+    dialog { border: 2px solid; border-radius: .5rem; }
+    dialog::backdrop { background: #0006; }
+    label { display: block; margin-bottom: 1rem; }
+  </style>
+  <script type="module" src="/fixture.js"></script>
+</head>
+<body>
+  <h1>Keyboard focus journey</h1>
+  <p>Tab to Actions, press Enter twice to open a dialog, then Escape to close it.</p>
+  <p id="variant"></p>
+  <button id="menu-trigger" aria-haspopup="menu" aria-controls="actions-menu" aria-expanded="false">Actions</button>
+  <div id="actions-menu" role="menu" aria-label="Actions" hidden>
+    <button id="open-dialog" role="menuitem" tabindex="-1">Edit note</button>
+  </div>
+  <button id="after">Continue</button>
+  <dialog id="editor" aria-labelledby="dialog-title">
+    <h2 id="dialog-title">Edit note</h2>
+    <label>Note <input id="note" autofocus></label>
+    <button id="close-dialog" type="button">Close</button>
+  </dialog>
+</body>
+</html>
