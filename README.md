@@ -110,6 +110,7 @@ focus-trace --scenario <journey.json> [options]
 --browser-path <p>  Use an existing Chromium executable
 --headed            Show Chromium; requires a display
 --json              Emit one JSON report to stdout
+--junit             Emit one JUnit XML report to stdout
 --help              Show usage
 --version           Show the version
 ```
@@ -121,6 +122,38 @@ focus-trace --scenario <journey.json> [options]
 | 2 | Invalid arguments, configuration, navigation, or browser setup |
 
 `--json` reports `status`, `totalSteps`, `completedSteps`, and a `steps` array. Every executed step includes its number, key, expected selector, actual focus, selector match count, and status. A failed keyboard action also includes `error`. A setup error reports `{ "status": "error", "error": "..." }`. Help and version remain plain text.
+
+## Show focus failures in CI
+
+With the demo server running, redirect `--junit` to an XML file. Run the CLI directly so npm's script banner stays out of the report.
+
+```sh
+node bin/focus-trace.js --scenario examples/dialog.json --junit > focus.xml
+```
+
+Add `--url 'http://127.0.0.1:4173/?variant=lost-focus'` before the redirect to see a regression. The process exits 1 and the report contains five passes, one failure and one skipped test. The failure message reads `Step 6 (Escape) expected #menu-trigger, actual body`. The next Tab is marked skipped because execution stopped at Escape.
+
+Each journey produces one JUnit suite. Each step gets a numbered test case so repeated keys stay distinct. Give journeys distinct names when collecting several reports. A configuration, browser startup or navigation error produces a single `Setup` error and exits 2. Choose one output format per run. Combining `--json` and `--junit` produces a JUnit setup error. Help and version always use plain text.
+
+For example, this GitLab CI job runs the included fixture and collects the report even when a focus check fails. Replace the server and journey with your own when testing an application.
+
+```yaml
+keyboard-focus:
+  image: node:22-bookworm
+  script:
+    - npm ci
+    - npx playwright install --with-deps chromium
+    - |
+      node fixtures/server.js &
+      server_pid=$!
+      trap 'kill "$server_pid"' EXIT
+      curl --fail --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:4173/
+      node bin/focus-trace.js --scenario examples/dialog.json --junit > focus.xml
+  artifacts:
+    when: always
+    reports:
+      junit: focus.xml
+```
 
 ## Tests and CI
 
