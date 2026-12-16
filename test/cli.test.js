@@ -6,6 +6,7 @@ import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
 import { startFixtureServer } from '../fixtures/server.js';
 
 const exec = promisify(execFile);
@@ -78,8 +79,8 @@ test('focus checks wait for asynchronous restoration', async () => {
 });
 
 test('per-step timeout can override the journey default', async () => {
-  const scenario = { ...journey, timeoutMs: 50, steps: journey.steps.map(step => ({ ...step })) };
-  scenario.steps[5].timeoutMs = 500;
+  // The fixture delays restoration by 75 ms. Give every key enough time on busy CI runners.
+  const scenario = { ...journey, timeoutMs: 50, steps: journey.steps.map(step => ({ ...step, timeoutMs: 1000 })) };
   const result = await runJourney('delay=true', ['--json'], scenario);
   assertExit(result, 0);
   assert.equal(JSON.parse(result.stdout).completedSteps, 7);
@@ -164,4 +165,83 @@ test('help, version, missing arguments and invalid timeout work through the CLI'
   const badTimeout = await invoke(['--scenario', file, '--timeout', 'NaN', '--json']);
   assertExit(badTimeout, 2);
   assert.match(JSON.parse(badTimeout.stdout).error, /--timeout/);
+});
+
+// Parse the CLI's XML with Chromium, including XML escaping and document structure.
+async function parseJUnit(stdout) {
+  const browser = await chromium.launch({ executablePath: process.env.FOCUS_TRACE_TEST_BROWSER_PATH });
+  try {
+    const page = await browser.newPage();
+    return await page.evaluate(xml => {
+      const doc = new DOMParser().parseFromString(xml, 'application/xml');
+      const suite = doc.documentElement;
+      if (suite.localName !== 'testsuite' || doc.querySelector('parsererror')) {
+        throw new Error('Invalid JUnit XML: ' + xml);
+      }
+      const cases = Array.from(suite.children, item => ({
+        name: item.getAttribute('name'),
+        status: item.firstElementChild?.localName ?? 'passed',
+        message: item.firstElementChild?.getAttribute('message'),
+        details: item.textContent,
+      }));
+      return {
+        name: suite.getAttribute('name'),
+        counts: ['tests', 'failures', 'errors', 'skipped'].map(key => suite.getAttribute(key)),
+        cases,
+      };
+    }, stdout);
+  } finally {
+    await browser.close();
+  }
+}
+
+test('JUnit includes one passing test per checkpoint and safely encodes names', async () => {
+  const name = 'Menu & <dialog> "focus" \u0001 🚀';
+  const result = await runJourney('', ['--junit'], { ...journey, name });
+  assertExit(result, 0);
+  const suite = await parseJUnit(result.stdout);
+  assert.equal(suite.name, 'Menu & <dialog> "focus" \uFFFD 🚀');
+  assert.deepEqual(suite.counts, ['7', '0', '0', '0']);
+  assert.deepEqual(suite.cases.map(item => item.status), Array(7).fill('passed'));
+  assert.equal(new Set(suite.cases.map(item => item.name)).size, 7);
+});
+
+test('JUnit reports the first failed key and marks unexecuted steps skipped', async () => {
+  const result = await runJourney('variant=lost-focus', ['--junit', '--timeout', '250']);
+  assertExit(result, 1);
+  const suite = await parseJUnit(result.stdout);
+  assert.deepEqual(suite.counts, ['7', '1', '0', '1']);
+  assert.deepEqual(suite.cases.map(item => item.status), [...Array(5).fill('passed'), 'failure', 'skipped']);
+  assert.match(suite.cases[5].name, /Step 6 .*Escape/);
+  assert.match(suite.cases[5].message, /expected #menu-trigger, actual body/);
+  assert.match(suite.cases[5].details, /Selector matches: 1/);
+  assert.match(suite.cases[6].name, /Step 7 .*Tab/);
+});
+
+test('JUnit retains keyboard errors and selectors containing XML metacharacters', async () => {
+  const result = await runJourney('', ['--junit'], {
+    steps: [{ key: 'Bad&Key', expect: 'body > [id="a&b"]' }],
+  });
+  assertExit(result, 1);
+  const suite = await parseJUnit(result.stdout);
+  assert.deepEqual(suite.counts, ['1', '1', '0', '0']);
+  assert.match(suite.cases[0].message, /Bad&Key.*body > \[id="a&b"\]/);
+  assert.match(suite.cases[0].details, /Unknown key/);
+});
+
+test('JUnit distinguishes navigation errors from failed focus checks', async () => {
+  const result = await invoke(['--scenario', 'examples/dialog.json', '--url', fixture.url + '/missing', '--junit']);
+  assertExit(result, 2);
+  const suite = await parseJUnit(result.stdout);
+  assert.deepEqual(suite.counts, ['1', '0', '1', '0']);
+  assert.equal(suite.cases[0].status, 'error');
+  assert.match(suite.cases[0].message, /HTTP 404/);
+});
+
+test('conflicting output flags produce one JUnit setup error', async () => {
+  const result = await invoke(['--json', '--junit', '--scenario', 'examples/dialog.json']);
+  assertExit(result, 2);
+  const suite = await parseJUnit(result.stdout);
+  assert.equal(suite.cases[0].status, 'error');
+  assert.match(suite.cases[0].message, /either --json or --junit/);
 });
